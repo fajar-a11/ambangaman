@@ -1,0 +1,30 @@
+{
+  "img_size": [
+    224,
+    224
+  ],
+  "roi_top_ratio": 0.22,
+  "blur_threshold": 100.0,
+  "feature_cols": [
+    "sudut_median_deg",
+    "sudut_p75_deg",
+    "sudut_std_deg",
+    "rasio_hough_curam",
+    "jumlah_garis_lereng",
+    "sobel_weighted_angle",
+    "bin_0_15",
+    "bin_15_30",
+    "bin_30_45",
+    "bin_45_65",
+    "bin_65_90",
+    "kepadatan_tepi_atas",
+    "kepadatan_tepi_tengah",
+    "kepadatan_tepi_bawah",
+    "rasio_tepi_atas_bawah"
+  ],
+  "ml_threshold": 0.35,
+  "nn_threshold": 0.45,
+  "weight_nn": 0.85,
+  "weight_ml": 0.15,
+  "final_threshold": 0.45
+}

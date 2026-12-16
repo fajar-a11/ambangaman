@@ -34,7 +34,7 @@ def apply_theme() -> None:
     .hero h1 {font-size:2.3rem;font-weight:700;color:#1E293B;line-height:1.2;padding:0;margin:0 0 .7rem;}
     .hero p {max-width:660px;margin:0 auto;color:#64748B;font-size:1.02rem;}
     .services {display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;background:#fff;border-radius:18px;padding:1.8rem 1rem;margin-bottom:1.6rem;box-shadow:0 6px 24px rgba(15,23,42,.07);text-align:center;}
-    .icon {width:50px;height:50px;margin:0 auto .8rem;border-radius:11px;background:linear-gradient(135deg,#FF6A00,#F4500C);display:flex;align-items:center;justify-content:center;box-shadow:0 5px 12px rgba(244,80,12,.25);}
+    .services a .icon {width:50px;height:50px;margin:0 auto .8rem;border-radius:11px;background:linear-gradient(135deg,#FF6A00,#F4500C);display:flex;align-items:center;justify-content:center;box-shadow:0 5px 12px rgba(244,80,12,.25);}
     .services h4 {font-size:.95rem;font-weight:600;color:#1E293B;margin:0;padding:0 0 .3rem;}
     .services p {font-size:.8rem;color:#7C8799;margin:0;line-height:1.45;}
     .dlh-dark-panel {background:#fff !important;border:1px solid #E8ECF1;border-top:4px solid #F2600C;box-shadow:0 4px 16px rgba(15,23,42,.05);}
@@ -46,6 +46,15 @@ def apply_theme() -> None:
     div.stButton > button, div.stFormSubmitButton > button {background:linear-gradient(135deg,#FF6A00,#F4500C) !important;border-radius:10px !important;}
     .dlh-footer {background:#1F2A33 !important;color:#CBD5E1 !important;border-top:4px solid #F2600C !important;}
     .dlh-footer b {color:#fff;}
+    .services a {display:block;padding:.8rem .5rem;border-radius:14px;border:1px solid transparent;text-decoration:none !important;cursor:pointer;transition:border-color .15s,background .15s;}
+    .services a:hover, .services a:focus-visible {background:#FFF6EF;border-color:#FDBA74;}
+    .services a span {display:block;}
+    .services a .judul {font-size:.95rem;font-weight:600;color:#1E293B;padding-bottom:.3rem;}
+    .services a .ket {font-size:.8rem;color:#64748B;line-height:1.45;}
+    .services a .aksi {font-size:.8rem;font-weight:700;color:#C2410C;padding-top:.5rem;}
+    .langkah {display:flex;flex-wrap:wrap;gap:.8rem;margin-bottom:1.4rem;}
+    .langkah div {flex:1;min-width:220px;background:#fff;border:1px solid #E8ECF1;border-radius:12px;padding:.8rem 1rem;color:#475569;font-size:.86rem;}
+    .langkah b {display:block;color:#1E293B;font-size:.92rem;}
     @media (max-width:900px) {.services {grid-template-columns:repeat(2,1fr);} .menu a:not(.cta) {display:none;} .hero h1 {font-size:1.7rem;}}
     </style>""")
 
@@ -74,11 +83,19 @@ def render_hero_and_feature_cards() -> None:
         ('<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>', "Keputusan Tegas",
          "Layak Lanjut Beroperasi atau Tutup Permanen."),
     ]
+    peta = "peta-zonasi-operasional-tpst-bantargebang"
+    arsip = "publikasi-data-arsip-riwayat-inspeksi-per-zona"
+    tujuan = [(peta, "Lihat peta"), (peta, "Cek zona"), (peta, "Unggah foto"), (arsip, "Lihat arsip")]
     isi = "".join(
-        f'<div><div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2">{ikon}</svg></div>'
-        f"<h4>{judul}</h4><p>{ket}</p></div>"
-        for ikon, judul, ket in kartu
+        f'<a href="#{target}" target="_self"><span class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2">{ikon}</svg></span>'
+        f'<span class="judul">{judul}</span><span class="ket">{ket}</span><span class="aksi">{aksi}</span></a>'
+        for (ikon, judul, ket), (target, aksi) in zip(kartu, tujuan)
     )
     _html(f"""<div class="hero"><h1>Deteksi Kemiringan Lereng<br>TPST Bantargebang</h1>
     <p>Unggah foto lereng timbunan untuk menilai kelayakan operasi tiap zona dan menjaga keselamatan petugas UPST.</p></div>
-    <div class="services">{isi}</div>""")
+    <div class="services">{isi}</div>
+    <div class="langkah">
+    <div><b>1. Pilih zona</b>Tentukan zona yang mau diinspeksi.</div>
+    <div><b>2. Unggah foto lereng</b>Foto tegak lurus, terang, dan utuh.</div>
+    <div><b>3. Sahkan keputusan</b>Petugas memverifikasi lalu menyimpan.</div>
+    </div>""")

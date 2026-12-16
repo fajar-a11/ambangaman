@@ -6,14 +6,20 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 MODELS_DIR = BASE_DIR / "models"
 INSPECTIONS_DIR = BASE_DIR / "data" / "inspections"
 INSPECTION_LOG_PATH = INSPECTIONS_DIR / "inspection_log.csv"
-MODEL_ARTIFACT_PATH = MODELS_DIR / "slope_classifier.pkl"
 
-# Parameter ambang batas (dikalibrasi berkala terhadap musim hujan vs kemarau)
+# Path aset model dari Naufal (sesuaikan nama 2 file ML/scaler dengan nama aslinya di folder models/)
+LERENG_CONFIG_PATH = MODELS_DIR / "config_lereng.json"
+KERAS_MODEL_PATH = MODELS_DIR / "MobileNetV2_Lereng_TPST.keras"
+ML_MODEL_PATH = MODELS_DIR / "model_ml_lereng.pkl"
+SCALER_PATH = MODELS_DIR / "scaler_lereng.pkl"
+MODEL_ARTIFACT_PATH = ML_MODEL_PATH
+
+# Parameter ambang batas (disesuaikan dengan config_lereng.json)
 SLOPE_THRESHOLD_DEG = 30.0
 CONFIDENCE_THRESHOLD = 0.65
-BLUR_VARIANCE_THRESHOLD = 80.0
+BLUR_VARIANCE_THRESHOLD = 100.0
 MIN_BRIGHTNESS_THRESHOLD = 45.0
-ROI_TOP_CROP_RATIO = 0.25
+ROI_TOP_CROP_RATIO = 0.22
 
 # Label keputusan biner
 STATUS_LAYAK = "Layak Lanjut Beroperasi"

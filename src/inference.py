@@ -1,14 +1,22 @@
-"""Modul inferensi model biner deteksi kemiringan lereng berbasis artefak pickle (.pkl)."""
+"""Modul inferensi hybrid ensemble (MobileNetV2 + ML) untuk deteksi kemiringan lereng TPST."""
 
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import pickle
 import time
 import cv2
+import joblib
 import numpy as np
-import pandas as pd
+import tensorflow as tf
 
-from src.config import MODEL_ARTIFACT_PATH, SLOPE_THRESHOLD_DEG
+from src.config import (
+    KERAS_MODEL_PATH,
+    LERENG_CONFIG_PATH,
+    ML_MODEL_PATH,
+    SCALER_PATH,
+    SLOPE_THRESHOLD_DEG,
+)
 
 
 @dataclass
@@ -21,44 +29,70 @@ class InferenceResult:
     is_dummy_mode: bool
 
 
+def _load_serialized_file(path: Path):
+    """Muat file .pkl/.joblib menggunakan joblib, dengan fallback pickle."""
+    try:
+        return joblib.load(path)
+    except Exception:
+        with open(path, "rb") as f:
+            return pickle.load(f)
+
+
 class SlopeInferenceModel:
-    def __init__(self, model_path: Path = MODEL_ARTIFACT_PATH):
-        self.model_path = model_path
-        self.artifact = None
-        self.model = None
-        self.feature_names = ["dominant_angle_deg", "max_angle_deg", "angle_std_deg", "edge_density"]
-        self.class_names = {0: "Landai/Layak", 1: "Curam/Kritis"}
+    def __init__(
+        self,
+        config_path: Path = LERENG_CONFIG_PATH,
+        keras_path: Path = KERAS_MODEL_PATH,
+        ml_path: Path = ML_MODEL_PATH,
+        scaler_path: Path = SCALER_PATH,
+    ):
+        self.config_path = Path(config_path)
+        self.keras_path = Path(keras_path)
+        self.ml_path = Path(ml_path)
+        self.scaler_path = Path(scaler_path)
+
+        self.cfg = {}
+        self.nn_model = None
+        self.ml_model = None
+        self.scaler = None
         self.is_dummy_mode = True
         self.load_error = None
-        self._load_model_if_available()
 
-    def _load_model_if_available(self) -> None:
-        if self.model_path.exists():
-            try:
-                with open(self.model_path, "rb") as f:
-                    loaded = pickle.load(f)
+        self._load_models()
 
-                if isinstance(loaded, dict) and "model" in loaded:
-                    self.artifact = loaded
-                    self.model = loaded["model"]
-                    self.feature_names = loaded.get("feature_names", self.feature_names)
-                    self.class_names = loaded.get("class_names", self.class_names)
-                    self.is_dummy_mode = bool(loaded.get("is_dummy_artifact", False))
-                elif hasattr(loaded, "predict"):
-                    self.model = loaded
-                    self.is_dummy_mode = False
+    def _load_models(self) -> None:
+        try:
+            if self.config_path.exists():
+                with open(self.config_path, "r", encoding="utf-8") as f:
+                    self.cfg = json.load(f)
+
+            if self.keras_path.exists():
+                self.nn_model = tf.keras.models.load_model(str(self.keras_path))
+                self.is_dummy_mode = False
+            else:
+                self.load_error = f"File model Keras tidak ditemukan: {self.keras_path.name}"
+
+            if self.ml_path.exists():
+                loaded_ml = _load_serialized_file(self.ml_path)
+                if isinstance(loaded_ml, dict) and "model" in loaded_ml:
+                    self.ml_model = loaded_ml["model"]
                 else:
-                    self.load_error = "Format isi file .pkl tidak dikenali."
-            except Exception as e:
-                self.model = None
-                self.is_dummy_mode = True
-                self.load_error = str(e)
+                    self.ml_model = loaded_ml
 
-    def _extract_visual_features(self, enhanced_bgr: np.ndarray) -> tuple[dict[str, float], list[tuple]]:
+            if self.scaler_path.exists():
+                self.scaler = _load_serialized_file(self.scaler_path)
+
+        except Exception as e:
+            self.nn_model = None
+            self.ml_model = None
+            self.is_dummy_mode = True
+            self.load_error = str(e)
+
+    def _extract_overlay_lines(self, enhanced_bgr: np.ndarray) -> tuple[float, list[tuple]]:
+        """Ekstraksi garis Hough untuk overlay visual dan estimasi sudut laporan."""
         gray = cv2.cvtColor(enhanced_bgr, cv2.COLOR_BGR2GRAY)
         blurred = cv2.GaussianBlur(gray, (5, 5), 0)
         edges = cv2.Canny(blurred, 50, 150)
-        edge_density = float(np.count_nonzero(edges)) / float(edges.size)
 
         h, w = gray.shape[:2]
         min_line_len = max(30, int(min(h, w) * 0.12))
@@ -86,20 +120,69 @@ class SlopeInferenceModel:
 
         if slope_angles:
             total_len = sum(item[1] for item in slope_angles)
-            angles_arr = np.array([a for a, _ in slope_angles])
             dominant_angle = float(sum(a * l for a, l in slope_angles) / max(total_len, 1e-6))
-            max_angle = float(np.max(angles_arr))
-            angle_std = float(np.std(angles_arr))
         else:
-            dominant_angle, max_angle, angle_std = 0.0, 0.0, 0.0
+            dominant_angle = 0.0
 
-        features = {
-            "dominant_angle_deg": round(dominant_angle, 2),
-            "max_angle_deg": round(max_angle, 2),
-            "angle_std_deg": round(angle_std, 2),
-            "edge_density": round(edge_density, 4),
-        }
-        return features, selected_lines
+        return round(dominant_angle, 1), selected_lines
+
+    def _extract_ml_features(self, gray_img: np.ndarray) -> np.ndarray:
+        """Ekstraksi 15 fitur CV untuk model ML pendamping."""
+        blurred = cv2.GaussianBlur(gray_img, (5, 5), 0)
+        edges = cv2.Canny(blurred, 50, 150)
+
+        lines = cv2.HoughLinesP(edges, 1, np.pi / 180, threshold=40, minLineLength=25, maxLineGap=10)
+        hough_angles = []
+        if lines is not None:
+            for x1, y1, x2, y2 in lines[:, 0]:
+                angle = abs(np.degrees(np.arctan2(y2 - y1, x2 - x1)))
+                hough_angles.append(180 - angle if angle > 90 else angle)
+
+        hough_mean = float(np.mean(hough_angles)) if hough_angles else 0.0
+        hough_std = float(np.std(hough_angles)) if hough_angles else 0.0
+        hough_max = float(np.max(hough_angles)) if hough_angles else 0.0
+
+        sobelx = cv2.Sobel(blurred, cv2.CV_64F, 1, 0, ksize=3)
+        sobely = cv2.Sobel(blurred, cv2.CV_64F, 0, 1, ksize=3)
+        magnitude = np.hypot(sobelx, sobely)
+        sobel_angles = np.degrees(np.arctan2(np.abs(sobely), np.abs(sobelx) + 1e-6))
+
+        strong_mask = magnitude > np.percentile(magnitude, 75)
+        valid_angles = sobel_angles[strong_mask] if np.any(strong_mask) else sobel_angles.flatten()
+
+        sobel_mean = float(np.mean(valid_angles))
+        sobel_std = float(np.std(valid_angles))
+        sobel_median = float(np.median(valid_angles))
+
+        hist, _ = np.histogram(valid_angles, bins=6, range=(0.0, 90.0))
+        hist_norm = (hist / (hist.sum() + 1e-6)).tolist()
+
+        third = edges.shape[0] // 3
+        edge_top = float(np.mean(edges[:third, :] > 0))
+        edge_mid = float(np.mean(edges[third : 2 * third, :] > 0))
+        edge_bot = float(np.mean(edges[2 * third :, :] > 0))
+
+        target_len = len(self.cfg.get("feature_cols", [])) or 15
+        feats = np.array(
+            [
+                hough_mean,
+                hough_std,
+                hough_max,
+                sobel_mean,
+                sobel_std,
+                sobel_median,
+                *hist_norm,
+                edge_top,
+                edge_mid,
+                edge_bot,
+            ],
+            dtype=np.float32,
+        )
+        if len(feats) > target_len:
+            feats = feats[:target_len]
+        elif len(feats) < target_len:
+            feats = np.pad(feats, (0, target_len - len(feats)))
+        return feats.reshape(1, -1)
 
     def _draw_overlay(
         self,
@@ -127,24 +210,42 @@ class SlopeInferenceModel:
         slope_threshold_deg: float = SLOPE_THRESHOLD_DEG,
     ) -> InferenceResult:
         start_time = time.perf_counter()
-        features, selected_lines = self._extract_visual_features(enhanced_bgr)
-        estimated_angle = round(features["dominant_angle_deg"], 1)
+        estimated_angle, selected_lines = self._extract_overlay_lines(enhanced_bgr)
 
-        if self.model is not None and selected_lines:
-            feature_df = pd.DataFrame([[features[col] for col in self.feature_names]], columns=self.feature_names)
-            pred_idx = int(self.model.predict(feature_df)[0])
-            if hasattr(self.model, "predict_proba"):
-                proba = self.model.predict_proba(feature_df)[0]
-                confidence = round(float(proba[pred_idx]), 2)
+        if self.nn_model is not None:
+            img_size = tuple(self.cfg.get("img_size", [224, 224]))
+            roi_resized = cv2.resize(roi_bgr, img_size, interpolation=cv2.INTER_AREA)
+            roi_rgb = cv2.cvtColor(roi_resized, cv2.COLOR_BGR2RGB).astype(np.float32)
+
+            prob_nn = float(self.nn_model.predict(np.expand_dims(roi_rgb, axis=0), verbose=0)[0][0])
+
+            if self.ml_model is not None:
+                feats = self._extract_ml_features(cv2.cvtColor(roi_resized, cv2.COLOR_BGR2GRAY))
+                if self.scaler is not None:
+                    feats = self.scaler.transform(feats)
+
+                if hasattr(self.ml_model, "predict_proba"):
+                    prob_ml = float(self.ml_model.predict_proba(feats)[0][1])
+                else:
+                    prob_ml = float(self.ml_model.predict(feats)[0])
+
+                weight_nn = float(self.cfg.get("weight_nn", 0.85))
+                weight_ml = float(self.cfg.get("weight_ml", 0.15))
+                score = (weight_nn * prob_nn) + (weight_ml * prob_ml)
+                threshold = float(self.cfg.get("final_threshold", 0.45))
             else:
-                confidence = 0.85
-            predicted_class = self.class_names.get(pred_idx, "Curam/Kritis" if pred_idx == 1 else "Landai/Layak")
-        elif not selected_lines:
-            predicted_class = "Landai/Layak"
-            confidence = 0.40
+                score = prob_nn
+                threshold = float(self.cfg.get("nn_threshold", 0.45))
+
+            if score >= threshold:
+                predicted_class = "Curam/Kritis"
+                confidence = round(score, 2)
+            else:
+                predicted_class = "Landai/Layak"
+                confidence = round(1.0 - score, 2)
         else:
             predicted_class = "Curam/Kritis" if estimated_angle >= slope_threshold_deg else "Landai/Layak"
-            confidence = 0.75
+            confidence = 0.75 if selected_lines else 0.40
 
         overlay_rgb = self._draw_overlay(roi_bgr, selected_lines, estimated_angle, predicted_class)
         elapsed = time.perf_counter() - start_time

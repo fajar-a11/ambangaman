@@ -430,8 +430,11 @@ def render_hero_and_feature_cards() -> None:
         unsafe_allow_html=True,
     )
 
+
 from ui_theme import apply_theme, render_dlh_navbar, render_hero_and_feature_cards
+
 apply_theme()
+
 
 @st.cache_resource
 def get_inference_model() -> SlopeInferenceModel:
@@ -472,13 +475,15 @@ def main() -> None:
     render_dlh_navbar()
     render_hero_and_feature_cards()
 
-    if model.model is not None and not model.is_dummy_mode:
-        st.success("Status Mesin AI AmbangAman: Artefak model `models/slope_classifier.pkl` aktif dan terintegrasi.")
+    if model.nn_model is not None and model.ml_model is not None:
+        st.success("Status Mesin AI AmbangAman: Model Hybrid Ensemble (MobileNetV2 + ML) aktif dan terintegrasi.")
+    elif model.nn_model is not None:
+        st.success("Status Mesin AI AmbangAman: Model Neural Network (MobileNetV2) aktif dan terintegrasi.")
     elif model.load_error:
         st.warning(f"Catatan Model: Berjalan dengan kalkulasi sudut geometris ({model.load_error}).")
     else:
         st.info(
-            "Status Integrasi: Berjalan dalam **Mode Simulasi** (menunggu artefak `.pkl` final). "
+            "Status Integrasi: Berjalan dalam **Mode Simulasi** (menunggu artefak model final). "
             "Seluruh alur pra-pemrosesan, overlay kemiringan, penguncian Zona III & IV, dan arsip data aktif."
         )
 
